@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kairos提案書 | Cloudflare Workers × Supabase 小規模Webアプリ基盤</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#FAFAF9;
+    --bg-alt:#F1F0EA;
+    --card:#FFFFFF;
+    --ink:#16202A;
+    --sub:#5B6570;
+    --orange:#F6821F;
+    --green:#2FAE75;
+    --line:#DEDCD3;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:'Noto Sans JP',sans-serif;
+    line-height:1.8;
+    font-weight:400;
+    -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3{
+    font-family:'Space Grotesk','Noto Sans JP',sans-serif;
+    font-weight:700;
+    letter-spacing:0.01em;
+  }
+  .mono{
+    font-family:'JetBrains Mono',monospace;
+  }
+  .wrap{
+    max-width:1080px;
+    margin:0 auto;
+    padding:0 28px;
+  }
+  section{padding:100px 0;}
+  @media(max-width:768px){ section{padding:64px 0;} }
+
+  /* ---------- HEADER TAG ---------- */
+  .tagbar{
+    background:var(--ink);
+    color:#EDEDE8;
+    padding:10px 0;
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    letter-spacing:0.08em;
+  }
+  .tagbar .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;}
+  .tagbar span{opacity:0.75;}
+
+  /* ---------- HERO ---------- */
+  .hero{
+    padding:80px 0 60px;
+    background:
+      radial-gradient(circle at 15% 20%, rgba(246,130,31,0.07), transparent 40%),
+      radial-gradient(circle at 85% 75%, rgba(47,174,117,0.08), transparent 45%),
+      var(--bg);
+    border-bottom:1px solid var(--line);
+  }
+  .hero .wrap{
+    display:grid;
+    grid-template-columns:1.15fr 0.85fr;
+    gap:40px;
+    align-items:center;
+  }
+  @media(max-width:860px){
+    .hero .wrap{grid-template-columns:1fr;}
+  }
+  .eyebrow{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    color:var(--sub);
+    background:var(--bg-alt);
+    border:1px solid var(--line);
+    padding:6px 12px;
+    border-radius:100px;
+    margin-bottom:24px;
+  }
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--orange);}
+  .eyebrow .dot.g{background:var(--green);}
+  .hero h1{
+    font-size:clamp(30px,4.2vw,48px);
+    line-height:1.35;
+    color:var(--ink);
+    margin-bottom:24px;
+  }
+  .hero h1 em{
+    font-style:normal;
+    background:linear-gradient(180deg,transparent 62%, rgba(246,130,31,0.28) 62%);
+  }
+  .hero p.lead{
+    font-size:16px;
+    color:var(--sub);
+    max-width:520px;
+    margin-bottom:8px;
+  }
+  .hero .client{
+    margin-top:28px;
+    font-family:'JetBrains Mono',monospace;
+    font-size:13px;
+    color:var(--ink);
+  }
+  .hero .client b{color:var(--orange);}
+
+  /* network graphic */
+  .graphic{
+    position:relative;
+    height:340px;
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:16px;
+    overflow:hidden;
+  }
+  .graphic .grid-lines{
+    position:absolute;inset:0;
+    background-image:
+      linear-gradient(to right, var(--line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+    background-size:32px 32px;
+    opacity:0.5;
+  }
+  .node{
+    position:absolute;
+    width:12px;height:12px;
+    border-radius:50%;
+    z-index:2;
+  }
+  .node.o{background:var(--orange);box-shadow:0 0 0 6px rgba(246,130,31,0.14);}
+  .node.g{background:var(--green);box-shadow:0 0 0 6px rgba(47,174,117,0.14);}
+  .node.i{background:var(--ink);box-shadow:0 0 0 6px rgba(22,32,42,0.10);}
+  .edge{
+    position:absolute;
+    height:2px;
+    background:linear-gradient(90deg,var(--orange),var(--green));
+    transform-origin:left center;
+    opacity:0.5;
+    z-index:1;
+  }
+  .label-chip{
+    position:absolute;
+    font-family:'JetBrains Mono',monospace;
+    font-size:10px;
+    background:var(--ink);
+    color:#fff;
+    padding:3px 8px;
+    border-radius:5px;
+    z-index:3;
+    white-space:nowrap;
+  }
+  @keyframes pulse{
+    0%,100%{transform:scale(1);}
+    50%{transform:scale(1.35);}
+  }
+  .node.pulse{animation:pulse 2.6s ease-in-out infinite;}
+
+  /* ---------- SECTION HEAD ---------- */
+  .sec-head{
+    max-width:700px;
+    margin-bottom:52px;
+  }
+  .sec-num{
+    font-family:'JetBrains Mono',monospace;
+    color:var(--orange);
+    font-size:13px;
+    letter-spacing:0.15em;
+    display:block;
+    margin-bottom:14px;
+  }
+  .sec-head h2{
+    font-size:clamp(24px,3vw,34px);
+    color:var(--ink);
+  }
+  .sec-head p{
+    color:var(--sub);
+    margin-top:14px;
+    font-size:15.5px;
+  }
+
+  /* ---------- UNDERSTANDING ---------- */
+  .understand{
+    background:var(--bg-alt);
+    border-top:1px solid var(--line);
+    border-bottom:1px solid var(--line);
+  }
+  .quote-card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-left:4px solid var(--orange);
+    border-radius:8px;
+    padding:36px 40px;
+    font-size:17px;
+    color:var(--ink);
+  }
+  .quote-card b{
+    color:var(--orange);
+  }
+  .bullet-row{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:20px;
+    margin-top:36px;
+  }
+  @media(max-width:768px){ .bullet-row{grid-template-columns:1fr;} }
+  .bullet{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:20px;
+  }
+  .bullet .mono{
+    font-size:11px;
+    color:var(--sub);
+    display:block;
+    margin-bottom:8px;
+  }
+  .bullet p{font-size:14.5px;color:var(--ink);}
+
+  /* ---------- VALUE CARDS ---------- */
+  .cards{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:22px;
+  }
+  @media(max-width:920px){ .cards{grid-template-columns:repeat(2,1fr);} }
+  @media(max-width:600px){ .cards{grid-template-columns:1fr;} }
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:12px;
+    padding:30px 26px;
+    position:relative;
+    transition:transform .2s ease, box-shadow .2s ease;
+  }
+  .card:hover{
+    transform:translateY(-4px);
+    box-shadow:0 14px 30px rgba(22,32,42,0.08);
+  }
+  .card .idx{
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    color:var(--sub);
+    margin-bottom:18px;
+    display:block;
+  }
+  .mark{
+    width:38px;height:38px;
+    border-radius:9px;
+    margin-bottom:18px;
+    position:relative;
+  }
+  .mark.m1{background:linear-gradient(135deg,var(--orange),#FBB565);}
+  .mark.m2{background:linear-gradient(135deg,var(--green),#8FE0BC);}
+  .mark.m3{background:var(--ink);}
+  .mark.m3::after{
+    content:"";
+    position:absolute;top:50%;left:50%;
+    width:14px;height:14px;
+    border:2px solid #fff;
+    transform:translate(-50%,-50%);
+    border-radius:3px;
+  }
+  .mark.m4{background:var(--bg-alt);border:2px solid var(--orange);}
+  .mark.m4::after{
+    content:"";
+    position:absolute;top:50%;left:50%;
+    width:16px;height:2px;
+    background:var(--orange);
+    transform:translate(-50%,-50%) rotate(45deg);
+    box-shadow:0 0 0 2px transparent;
+  }
+  .mark.m5{background:linear-gradient(135deg,var(--ink),#3A4753);}
+  .card h3{
+    font-size:18px;
+    margin-bottom:10px;
+    color:var(--ink);
+  }
+  .card p{
+    font-size:14.5px;
+    color:var(--sub);
+  }
+
+  /* ---------- SCHEDULE ---------- */
+  .schedule{
+    background:var(--ink);
+    color:#EDEDE8;
+  }
+  .schedule .sec-num{color:var(--green);}
+  .schedule .sec-head h2{color:#fff;}
+  .schedule .sec-head p{color:#B7BEC4;}
+  .timeline{
+    position:relative;
+    padding-left:28px;
+    border-left:2px solid rgba(255,255,255,0.15);
+  }
+  .step{
+    position:relative;
+    padding-bottom:40px;
+  }
+  .step:last-child{padding-bottom:0;}
+  .step::before{
+    content:"";
+    position:absolute;
+    left:-34px;top:2px;
+    width:12px;height:12px;
+    border-radius:50%;
+    background:var(--orange);
+    box-shadow:0 0 0 5px rgba(246,130,31,0.18);
+  }
+  .step:nth-child(even)::before{
+    background:var(--green);
+    box-shadow:0 0 0 5px rgba(47,174,117,0.18);
+  }
+  .step .st-top{
+    display:flex;
+    align-items:baseline;
+    gap:14px;
+    flex-wrap:wrap;
+    margin-bottom:8px;
+  }
+  .step .st-top .mono{color:var(--orange);font-size:12px;}
+  .step h3{font-size:18px;color:#fff;}
+  .step p{color:#B7BEC4;font-size:14.5px;max-width:600px;}
+  .step .dur{
+    margin-left:auto;
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    color:#8B929A;
+    border:1px solid rgba(255,255,255,0.2);
+    padding:2px 10px;
+    border-radius:100px;
+  }
+
+  /* ---------- ANSWER TABLE ---------- */
+  .answers{
+    background:var(--bg-alt);
+    border-top:1px solid var(--line);
+    border-bottom:1px solid var(--line);
+  }
+  table.ans{
+    width:100%;
+    border-collapse:collapse;
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:10px;
+    overflow:hidden;
+  }
+  table.ans th, table.ans td{
+    text-align:left;
+    padding:16px 18px;
+    font-size:14.5px;
+    border-bottom:1px solid var(--line);
+    vertical-align:top;
+  }
+  table.ans tr:last-child td{border-bottom:none;}
+  table.ans th{
+    width:34%;
+    font-family:'JetBrains Mono',monospace;
+    font-weight:500;
+    font-size:12.5px;
+    color:var(--sub);
+    background:var(--bg-alt);
+  }
+  table.ans td{color:var(--ink);}
+  table.ans td b{color:var(--orange);}
+
+  /* ---------- CLOSING ---------- */
+  .closing{
+    text-align:center;
+    padding:110px 0 100px;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(246,130,31,0.08), transparent 55%),
+      var(--bg);
+  }
+  .closing h2{
+    font-size:clamp(26px,3.6vw,38px);
+    margin-bottom:20px;
+  }
+  .closing p{
+    color:var(--sub);
+    max-width:540px;
+    margin:0 auto 36px;
+    font-size:15.5px;
+  }
+  .cta-btn{
+    display:inline-flex;
+    align-items:center;
+    gap:10px;
+    background:var(--ink);
+    color:#fff;
+    padding:16px 34px;
+    border-radius:100px;
+    font-family:'JetBrains Mono',monospace;
+    font-size:14px;
+    letter-spacing:0.03em;
+    text-decoration:none;
+    transition:background .2s ease, transform .2s ease;
+  }
+  .cta-btn:hover{
+    background:var(--orange);
+    transform:translateY(-2px);
+  }
+  .cta-btn .arrow{transition:transform .2s ease;}
+  .cta-btn:hover .arrow{transform:translateX(3px);}
+  .foot-mono{
+    margin-top:26px;
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    color:var(--sub);
+  }
+  footer{
+    padding:28px 0;
+    text-align:center;
+    font-family:'JetBrains Mono',monospace;
+    font-size:11.5px;
+    color:var(--sub);
+    border-top:1px solid var(--line);
+  }
+</style>
+</head>
+<body>
+
+  <div class="tagbar">
+    <div class="wrap">
+      <span>PROPOSAL_DOC / KAIROS</span>
+      <span>FOR: YoiTaka 様 &nbsp;/&nbsp; CATEGORY: 08 &nbsp;/&nbsp; STACK: Cloudflare Workers + Supabase</span>
+    </div>
+  </div>
+
+  <header class="hero">
+    <div class="wrap">
+      <div>
+        <div class="eyebrow"><span class="dot"></span><span class="dot g"></span> Kairos からのご提案</div>
+        <h1>大きく作らず、<br><em>正しく小さい基盤</em>から始める。</h1>
+        <p class="lead">Cloudflare Workers と Supabase で、検証できるMVPを最短距離で立ち上げます。本番規模のインフラは、必要になってから育てれば十分です。</p>
+        <div class="client">TO: <b>YoiTaka</b> 様 ／ RE: 小規模Webアプリ基盤構築のご相談</div>
+      </div>
+      <div class="graphic">
+        <div class="grid-lines"></div>
+        <!-- edges -->
+        <div class="edge" style="top:70px; left:56px; width:120px; transform:rotate(18deg);"></div>
+        <div class="edge" style="top:150px; left:110px; width:150px; transform:rotate(-12deg);"></div>
+        <div class="edge" style="top:210px; left:70px; width:170px; transform:rotate(-30deg);"></div>
+        <div class="edge" style="top:110px; left:200px; width:90px; transform:rotate(58deg);"></div>
+        <!-- nodes -->
+        <div class="node i pulse" style="top:64px; left:44px;"></div>
+        <div class="node o pulse" style="top:144px; left:98px;"></div>
+        <div class="node g pulse" style="top:204px; left:58px;"></div>
+        <div class="node o" style="top:100px; left:250px;"></div>
+        <div class="node g" style="top:70px; left:280px;"></div>
+        <!-- labels -->
+        <div class="label-chip" style="top:38px; left:6px;">Next.js</div>
+        <div class="label-chip" style="top:158px; left:8px;">Workers API</div>
+        <div class="label-chip" style="top:222px; left:6px;">Supabase / PG</div>
+        <div class="label-chip" style="top:76px; left:238px;">GitHub</div>
+        <div class="label-chip" style="top:46px; left:262px;">Preview URL</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="understand">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-num">01 / UNDERSTANDING</span>
+        <h2>これは「作りすぎない」ための相談だと理解しています</h2>
+      </div>
+      <div class="quote-card">
+        MVPの検証段階で本番規模のインフラを組んでしまうと、変更のたびにコストと時間がかかり、<b>検証速度そのものが落ちてしまいます</b>。YoiTakaさんが求めているのは、まず壊れにくく、理解しやすい最小構成をつくり、相性が良ければ本番運用へ育てていける「土台」だと受け止めています。構成はまだ確定でなくてよい、という前提こそ、シンプルに保つべき理由だと考えます。
+      </div>
+      <div class="bullet-row">
+        <div class="bullet">
+          <span class="mono">// 01</span>
+          <p>フロント・API・DBの構成は、決め切らずに「相談しながら固める」前提で進行します。</p>
+        </div>
+        <div class="bullet">
+          <span class="mono">// 02</span>
+          <p>共有情報は限定的でよく、NDA後に詳細化する段階的な進め方に対応します。</p>
+        </div>
+        <div class="bullet">
+          <span class="mono">// 03</span>
+          <p>まず小さく構築し、相性が良ければ本番化・運用まで継続する前提で設計します。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="value">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-num">02 / WHAT KAIROS PROVIDES</span>
+        <h2>Kairos が提供できる価値</h2>
+        <p>Cloudflare Workers・Supabase・GitHub連携を軸に、小規模でも崩れない基盤づくりを支援します。</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <span class="idx">01</span>
+          <div class="mark m1"></div>
+          <h3>最小構成の設計・提案</h3>
+          <p>React/Next.js/Vite いずれでも対応可能。Workers × Supabase を軸に、要件に対して過不足のない構成をご提案します。</p>
+        </div>
+        <div class="card">
+          <span class="idx">02</span>
+          <div class="mark m2"></div>
+          <h3>GitHub連携によるCI/CD整備</h3>
+          <p>push → Cloudflare Pages/Workers への自動デプロイを整理し、開発〜公開までの流れを迷わない形にします。</p>
+        </div>
+        <div class="card">
+          <span class="idx">03</span>
+          <div class="mark m3"></div>
+          <h3>検証用URLでの即時公開</h3>
+          <p>本番前に触って確認できるPreview環境を用意。ブランチごとの検証URL発行にも対応します。</p>
+        </div>
+        <div class="card">
+          <span class="idx">04</span>
+          <div class="mark m4"></div>
+          <h3>環境変数・APIキーの安全な管理</h3>
+          <p>Wrangler / Supabase の秘匿情報管理をルール化し、開発・検証・本番の境界を明確に分離します。</p>
+        </div>
+        <div class="card">
+          <span class="idx">05</span>
+          <div class="mark m5"></div>
+          <h3>手順書・本番化への注意点整理</h3>
+          <p>誰が見ても再現できる手順書を作成。将来の本番化時に見落としやすい論点も先に洗い出します。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="schedule">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-num">03 / HOW WE WORK</span>
+        <h2>進め方（想定スケジュール）</h2>
+        <p>まずは小さく、確認しながら進めます。全体でおよそ1〜2週間を目安にしています。</p>
+      </div>
+      <div class="timeline">
+        <div class="step">
+          <div class="st-top">
+            <span class="mono">STEP 01</span>
+            <h3>ヒアリング・構成すり合わせ</h3>
+            <span class="dur">1〜2日</span>
+          </div>
+          <p>想定構成（React/Next.js/Vite + Workers + Supabase）を基に、要件と優先度を確認しながら最小構成案を確定します。</p>
+        </div>
+        <div class="step">
+          <div class="st-top">
+            <span class="mono">STEP 02</span>
+            <h3>開発環境の構築</h3>
+            <span class="dur">3〜5日</span>
+          </div>
+          <p>Supabaseプロジェクト、Workers API、リポジトリ構成を用意し、ローカルで動作する開発環境を整えます。</p>
+        </div>
+        <div class="step">
+          <div class="st-top">
+            <span class="mono">STEP 03</span>
+            <h3>検証環境への公開</h3>
+            <span class="dur">1〜2日</span>
+          </div>
+          <p>GitHub連携でのデプロイフローを整理し、検証用URLで動作確認できる状態にします。</p>
+        </div>
+        <div class="step">
+          <div class="st-top">
+            <span class="mono">STEP 04</span>
+            <h3>手順書作成・引き継ぎ</h3>
+            <span class="dur">1〜2日</span>
+          </div>
+          <p>環境変数管理、デプロイ手順、今後の本番化に向けた注意点をドキュメント化してお渡しします。</p>
+        </div>
+        <div class="step">
+          <div class="st-top">
+            <span class="mono">STEP 05</span>
+            <h3>（任意）本番運用の継続相談</h3>
+            <span class="dur">相性次第で継続</span>
+          </div>
+          <p>相性が良ければ、本番環境の設計・監視・運用まで引き続きご相談いただけます。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="answers">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-num">04 / ANSWERS TO YOUR QUESTIONS</span>
+        <h2>応募時にご確認いただきたい項目への回答</h2>
+        <p>ご提示いただいた確認事項について、現時点の回答をまとめました。詳細はお打ち合わせにてすり合わせます。</p>
+      </div>
+      <table class="ans">
+        <tr>
+          <th>Cloudflare Workers の経験</th>
+          <td>Workers / Wrangler を用いたAPI構築、Cloudflare Pagesとの連携デプロイの実務経験があります。</td>
+        </tr>
+        <tr>
+          <th>Supabase の利用経験</th>
+          <td>Supabase / PostgreSQL によるDB設計、認証（Auth）、Row Level Security の設定経験があります。</td>
+        </tr>
+        <tr>
+          <th>GitHub連携・デプロイ設定</th>
+          <td>GitHub Actionsやブランチ連携によるCloudflareへの自動デプロイ設定に対応可能です。</td>
+        </tr>
+        <tr>
+          <th>おすすめの構成</th>
+          <td><b>Next.js（またはVite+React）+ Cloudflare Workers + Supabase</b>。フロントとAPIをCloudflare上に集約し、DBのみSupabaseに寄せる構成が、小規模MVPでは最も運用がシンプルです。</td>
+        </tr>
+        <tr>
+          <th>対応可能な作業範囲</th>
+          <td>構成提案〜環境構築〜検証環境公開〜手順書作成まで一貫して対応可能です。継続的な運用相談にも対応します。</td>
+        </tr>
+        <tr>
+          <th>概算費用</th>
+          <td>要件がまだ流動的なため、まずは無料のヒアリングにて作業範囲を確定した上でお見積りいたします。</td>
+        </tr>
+        <tr>
+          <th>納期目安</th>
+          <td>構成確定後、検証環境公開までおよそ1〜2週間を想定しています。</td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="wrap">
+      <h2>まずは、構成のたたき台からお見せします。</h2>
+      <p>NDA前提でも、技術構成や環境構築の範囲でのご相談は今すぐ始められます。まずは30分ほど、現状の想定を伺わせてください。</p>
+      <a class="cta-btn" href="#">Kairos に相談してみる <span class="arrow">→</span></a>
+      <div class="foot-mono">$ ready_to_start --with="YoiTaka" --stack="Workers+Supabase"</div>
+    </div>
+  </section>
+
+  <footer>
+    KAIROS — Web制作・システム開発チーム ／ 本ページは YoiTaka 様案件への提案として作成しました。
+  </footer>
+
+</body>
+</html>
